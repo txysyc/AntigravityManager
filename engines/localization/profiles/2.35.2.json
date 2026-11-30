@@ -309,6 +309,7 @@
   "hubWindowApi": true,
   "patchedVersions": {
     "5de10484fed330b55b37fe0d75ca8e14c1d2e5e728a26b957d163f316894cf99": "0.3.0",
-    "77ea336a4b8d3a7c6af23217c4dedcaa50ade993aeb30e0016290e40c52c28e6": "0.4.0"
+    "77ea336a4b8d3a7c6af23217c4dedcaa50ade993aeb30e0016290e40c52c28e6": "0.4.0",
+    "85f89cb41db0955ecf30f282eca6de337254c042a92abcc0e06d8dbc1a6aa4bd": "0.6.0"
   }
 }

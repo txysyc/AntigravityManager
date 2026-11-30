@@ -217,6 +217,66 @@ async function verifySettings(page, settings, dictionary) {
   return Object.keys(reviewed);
 }
 
+async function verifySettingsSearch(settings, language) {
+  const input = settings.getByTestId('settings-search-input');
+  const label = language === 'zh-CN' ? '搜索设置' : 'Search settings';
+  assert.equal(await input.getAttribute('aria-label'), label);
+  assert.equal(await input.getAttribute('placeholder'), label);
+  await input.fill('Interface Layout');
+  const results = settings.getByTestId('settings-search-results');
+  await results.getByRole('option').first().waitFor();
+  assert.equal(await results.getAttribute('aria-label'), language === 'zh-CN' ? '设置搜索结果' : 'Settings search results');
+  await input.fill('Load older');
+  const empty = settings.getByTestId('settings-search-empty');
+  await empty.waitFor();
+  assert.equal(await empty.textContent(), language === 'zh-CN' ? '没有匹配的设置：“Load older”' : 'No settings match “Load older”');
+  assert.equal(await input.inputValue(), 'Load older');
+  await input.press('Escape');
+  await empty.waitFor({ state: 'hidden' });
+}
+
+async function verifySearchScope(page) {
+  await page.evaluate(() => {
+    const sample = document.createElement('section');
+    sample.id = 'search-scope-check';
+    sample.hidden = true;
+    sample.innerHTML = '<input aria-label="Search settings" placeholder="Search settings" value="Load older">' +
+      '<ul role="listbox" aria-label="Settings search results"></ul><p data-testid="settings-search-empty"></p>' +
+      '<div data-testid="agent-remote-session-search-empty"></div>' +
+      '<button data-testid="agent-remote-session-search-result"><span class="font-medium">Load older</span>' +
+      '<span data-testid="agent-remote-session-search-thread-badge" title="Thread: In thread">In thread</span>' +
+      '<p>Search messages…</p></button><button>Load older</button>' +
+      '<div data-testid="feed-card-body" role="button"><h3>View plan</h3><span class="truncate">Load older</span></div>' +
+      '<div data-testid="feed-card-latest-reply">Nothing needs your attention right now. New deliverables, docs, and agent updates will appear here.</div>';
+    for (const [id, parts] of [
+      ['settings-search-empty', ['No settings match “', 'Load older', '”']],
+      ['agent-remote-session-search-empty', ['No messages matching “', 'Load older', '”', ' in loaded messages.']]
+    ]) sample.querySelector('[data-testid="' + id + '"]').append(...parts.map(value => document.createTextNode(value)));
+    document.body.append(sample);
+  });
+  const sample = page.locator('#search-scope-check');
+  const empty = sample.getByTestId('agent-remote-session-search-empty');
+  await page.waitForFunction(() => document.querySelector('#search-scope-check [data-testid="agent-remote-session-search-empty"]').textContent.startsWith('没有匹配的消息：“'));
+  assert.match(await empty.textContent(), /^没有匹配的消息：“Load older”\s*（仅搜索了已加载的消息）。$/);
+  assert.equal(await sample.getByTestId('settings-search-empty').textContent(), '没有匹配的设置：“Load older”');
+  assert.equal(await sample.locator('input').getAttribute('placeholder'), '搜索设置');
+  assert.equal(await sample.locator('input').getAttribute('aria-label'), '搜索设置');
+  assert.equal(await sample.locator('input').inputValue(), 'Load older');
+  assert.equal(await sample.locator('ul').getAttribute('aria-label'), '设置搜索结果');
+  assert.equal(await sample.locator(':scope > button:not([data-testid])').textContent(), '加载更早的记录');
+  const result = sample.getByTestId('agent-remote-session-search-result');
+  assert.equal(await result.locator('span.font-medium').textContent(), 'Load older');
+  assert.equal(await result.locator('p').textContent(), 'Search messages…');
+  assert.equal(await result.getByTestId('agent-remote-session-search-thread-badge').textContent(), 'In thread');
+  assert.equal(await sample.getByTestId('feed-card-body').locator('h3').textContent(), 'View plan');
+  assert.equal(await sample.getByTestId('feed-card-body').locator('span').textContent(), 'Load older');
+  assert.equal(await sample.getByTestId('feed-card-latest-reply').textContent(),
+    'Nothing needs your attention right now. New deliverables, docs, and agent updates will appear here.');
+  await empty.evaluate(element => { element.childNodes[1].nodeValue = 'Search messages…'; });
+  assert.match(await empty.textContent(), /^没有匹配的消息：“Search messages…”\s*（仅搜索了已加载的消息）。$/);
+  return { sample, empty };
+}
+
 async function verify(language) {
   let application;
   let page;
@@ -244,31 +304,32 @@ async function verify(language) {
     const dictionary = require('../../engines/localization/translations/zh-CN.json');
     const welcome = ['Build new features', 'Hand off a feature and come back to working code.', 'Debug and fix', 'Automatically reproduce bugs, trace causes, test fixes.', 'Research anything', 'Ask about your code or any topic, get clear answers.', 'Write and edit docs', 'Draft documents, emails, and notes that sound like you.'];
     const signInTitle = 'Welcome to Antigravity!';
+    const personaQuestion = "Let's tailor the experience for you. What best describes your work?";
     const introScreens = [
       { id: 'sign-in', keys: [signInTitle, 'Continue with Google', 'Use Business Account', 'Having trouble signing in?'] },
       {
         id: 'persona',
-        keys: ["Let's tailor the experience for you. What best describes your work?", 'Software Engineering', 'Knowledge Work', 'Data & Analytics', 'Science', 'Design'],
-        chinese: ['我们来为你定制使用体验。以下哪项最符合你的工作？', '软件工程', '知识工作', '数据与分析', '科学', '设计']
+        keys: [personaQuestion, 'Software Engineering', 'Knowledge Work', 'Data & Analytics', 'Science', 'Design'],
+        chinese: [dictionary[personaQuestion], '软件工程', '知识工作', '数据与分析', '科学', '设计']
       },
       { id: 'welcome', keys: welcome },
       { id: 'privacy', keys: ['Security Notice & Data Use', 'Get started'] },
       { id: 'terms', keys: ['Terms of Service & Data Use', 'Terms and Privacy:'] }
     ];
-    if (applicationVersion === '2.35.2') {
-      introScreens.push({
-        id: 'personalization',
-        keys: ["Let's tailor the experience for you. What best describes your work?", 'Software Engineering', 'Knowledge Work', 'Data & Analytics', 'Science', 'Design']
-      });
-    }
-    const expectedScreens = introScreens.map(screen => screen.keys.map(key => language === 'zh-CN' ? dictionary[key] : key));
+    const expectedScreens = introScreens.map(screen => language === 'zh-CN' ?
+      screen.chinese || screen.keys.map(key => dictionary[key]) : screen.keys);
     await page.waitForFunction(screens => screens.some(keys => keys.every(key => document.body.innerText.includes(key))), expectedScreens);
     const text = await readPageText(page);
     const screen = introScreens[expectedScreens.findIndex(keys => keys.every(key => text.includes(key)))];
     assert.ok(screen, '未找到已知的启动引导页面');
-    const greeting = screen.id === 'personalization' ? personalizationGreeting(page) : null;
-    const originalName = greeting ? (await greeting.textContent()).match(language === 'zh-CN' ? /^你好，(.+)！$/ : /^Hey (.+)!$/)?.[1] : undefined;
-    if (greeting) assert.ok(originalName, '个性化问候必须保留姓名');
+    const greeting = personalizationGreeting(page);
+    const greetingText = screen.id === 'persona' && await greeting.count() ? await greeting.textContent() : null;
+    let originalName;
+    if (greetingText !== null) {
+      originalName = language === 'zh-CN' && greetingText === '你好！' ? 'there' :
+        greetingText.match(language === 'zh-CN' ? /^你好，(.+)！$/ : /^Hey (.+)!$/)?.[1];
+      assert.ok(originalName, '个性化问候必须保留姓名');
+    }
     fs.writeFileSync(path.join(output, 'page-' + language + '.txt'), text);
     await capturePage(page, 'product-' + language + '.png');
     const { origin, pathname } = new URL(page.url());
@@ -277,9 +338,14 @@ async function verify(language) {
     const settings = await openSettings(page);
     const row = settings.locator('#antigravity-language-switcher');
     assert.equal(await row.locator('#antigravity-language-value').textContent(), language === 'zh-CN' ? '简体中文' : 'English');
+    if (checkSettings && applicationVersion === '2.36.0') {
+      evidence.settingsSearchAvailable = await settings.getByTestId('settings-search-input').count() > 0;
+      if (evidence.settingsSearchAvailable) await verifySettingsSearch(settings, language);
+    }
     if (language === 'zh-CN') {
       const audit = require('./verify-audit.cjs');
       const sample = checkModernUi ? await verifyModernUi(page) : null;
+      const search = checkModernUi && applicationVersion === '2.36.0' ? await verifySearchScope(page) : null;
       if (checkSettings) evidence.settingsReviewed = await verifySettings(page, settings, dictionary);
       await row.locator('button[aria-haspopup="listbox"]').click();
       const englishOption = row.getByRole('option', { name: 'English' });
@@ -297,7 +363,7 @@ async function verify(language) {
       await settings.waitFor({ state: 'hidden' });
       evidence.switchedEnglishText = await readPageText(page);
       for (const key of screen.keys) assert.ok(evidence.switchedEnglishText.includes(key), '切回原文：' + key);
-      if (greeting) {
+      if (greetingText !== null) {
         assert.ok(await greeting.textContent() === 'Hey ' + originalName + '!', '切回英文必须还原问候并保留姓名');
       }
       if (sample) {
@@ -309,6 +375,15 @@ async function verify(language) {
         assert.deepEqual(await sample.locator('span').allTextContents(), ['Downloads', 'Downloads', 'Downloads']);
         await sample.evaluate(element => element.remove());
         evidence.modernUiScopeVerified = true;
+      }
+      if (search) {
+        assert.equal(await search.empty.textContent(), 'No messages matching “Search messages…” in loaded messages.');
+        assert.equal(await search.sample.getByTestId('settings-search-empty').textContent(), 'No settings match “Load older”');
+        assert.equal(await search.sample.locator('input').getAttribute('placeholder'), 'Search settings');
+        assert.equal(await search.sample.locator('ul').getAttribute('aria-label'), 'Settings search results');
+        assert.equal(await search.sample.locator(':scope > button:not([data-testid])').textContent(), 'Load older');
+        await search.sample.evaluate(element => element.remove());
+        evidence.searchScopeVerified = true;
       }
       await capturePage(page, 'product-switched-en.png');
     }

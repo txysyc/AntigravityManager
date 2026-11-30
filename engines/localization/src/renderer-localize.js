@@ -61,6 +61,11 @@ function installChineseUI(dictionary, bridge, config) {
     '[data-testid="browser-autocomplete-option"] span.truncate',
     '[data-testid^="new-tab-result-"] span.truncate',
     '[data-testid="automation-instructions-markdown"]', '[data-testid="automation-run"] span.truncate',
+    '[data-testid="session-ref-title"]', '[data-testid="session-ref-snippet"]', '[data-testid="session-speaker-label"]',
+    '[data-testid="agent-remote-session-search-result"] .font-medium', '[data-testid="agent-remote-session-search-result"] p',
+    '[data-testid="agent-remote-session-search-thread-badge"][title^="Thread: "]',
+    '[data-testid="feed-card-body"] h3', '[data-testid="feed-card-body"] span.truncate',
+    '[data-testid="feed-card-latest-reply"]',
     'button.-ml-1.min-w-0 > span.min-w-0.truncate.whitespace-nowrap',
     '[aria-label^="Shortcut "]:has(> span.text-sm)', '.font-mono'
   ].join(',');
@@ -81,6 +86,10 @@ function installChineseUI(dictionary, bridge, config) {
     '[data-testid="post-onboarding-welcome-modal"]', '[data-testid="webview-downloads-empty"]',
     '[data-testid="automation-runs"] p.m-0.px-3.py-2\\.5',
     '[data-testid="automation-instructions"] p.m-0.text-muted-foreground',
+    '[data-testid="agent-remote-session-search-older-banner"]',
+    '[data-testid="agent-remote-session-search-results"] [role="status"]',
+    '[data-testid="agent-remote-session-search-page-filtered"]',
+    '[data-testid="feed-caught-up"]', '[data-testid="session-message-fyi-badge"]',
     '.max-w-2xl.mx-auto',
     '.max-w-2xl.mx-auto div.text-sm.text-muted-foreground.bg-transparent',
     '.max-w-2xl.mx-auto .flex.items-center.gap-1.text-xs.text-muted-foreground',
@@ -249,6 +258,17 @@ function installChineseUI(dictionary, bridge, config) {
   const fragments = new Set(['Modified in', 'Learn more about', 'and select', 'to have the agent generate a plan.', 'projects', 'Search conversations with', 'in the top left.', 'View archived in the sidebar', 'menu)']);
   const grammarFragments = new Set(['A','an','the','of','for','and','including','need','two','three','insertion','deletion']);
   const countFragments = new Set(['files','image','images','result','results','question','attempt','finding','resources','subagent','comment']);
+  function searchEmptyTranslation(node, key) {
+    const element = node.parentElement;
+    if (element.matches('[data-testid="settings-search-empty"]')) {
+      if (node === element.firstChild && key === 'No settings match “') return '没有匹配的设置：“';
+    }
+    if (element.matches('[data-testid="agent-remote-session-search-empty"]')) {
+      if (node === element.firstChild && key === 'No messages matching “') return '没有匹配的消息：“';
+      if (node === element.lastChild && key === '.') return '。';
+      if (node === element.lastChild && key === 'in loaded messages.') return '（仅搜索了已加载的消息）。';
+    }
+  }
   function fragmentAllowed(node, key) {
     const element = node.parentElement;
     if (grammarFragments.has(key)) return settingsElement(element) || !!element.closest('[role="dialog"],[role="alertdialog"],[data-testid="side-question-history-counter"]');
@@ -269,12 +289,15 @@ function installChineseUI(dictionary, bridge, config) {
     const original = node.nodeValue;
     const key = original.trim();
     const sourceKey = previous && original === previous.applied ? previous.original.trim() : key;
-    const scopedTranslation = onboardingTranslation(element, sourceKey) ?? settingsTranslation(element, sourceKey);
+    const searchEmpty = element.matches('[data-testid="settings-search-empty"],[data-testid="agent-remote-session-search-empty"]');
+    const scopedTranslation = searchEmpty ? searchEmptyTranslation(node, sourceKey) :
+      onboardingTranslation(element, sourceKey) ?? settingsTranslation(element, sourceKey);
     // Only the count suffix inside the override trigger is UI; its project names
     // stay untouched. A named project "projects" is not a numeric count suffix.
     const countSuffix = sourceKey === 'projects' && fragmentAllowed(node, sourceKey) &&
       /^\d+\s*$/.test(node.previousSibling?.nodeValue || '');
-    if ((protectedElement(element) && !(countSuffix && !element.closest(protectedSelector))) ||
+    if ((searchEmpty && scopedTranslation === undefined) ||
+      (protectedElement(element) && !(countSuffix && !element.closest(protectedSelector))) ||
       (previous?.scoped && original === previous.applied && scopedTranslation === undefined)) {
       if (previous && original === previous.applied) node.nodeValue = previous.original;
       textRecords.delete(node);
